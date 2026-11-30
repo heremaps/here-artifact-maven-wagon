@@ -68,6 +68,7 @@ import org.slf4j.LoggerFactory;
 
 import java.io.*;
 import java.net.URI;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Properties;
 
@@ -104,6 +105,12 @@ public class ArtifactWagon extends AbstractHttpClientWagon {
   private static final String HERE_ACCESS_SECRET_KEY = "here.access.key.secret";
   private static final String HERE_ACCESS_ID_KEY = "here.access.key.id";
   private static final String HERE_USER_ID_KEY = "here.user.id";
+  // Objects.requireNonNull messages of OAuth1ClientCredentialsProvider mapped to credentials property keys
+  private static final Map<String, String> OAUTH_CLIENT_REQUIRED_PROPERTIES =
+      Map.of(
+          "tokenEndpointUrl is required", HERE_ENDPOINT_URL_KEY,
+          "accessKeyId is required", HERE_ACCESS_ID_KEY,
+          "accessKeySecret is required", HERE_ACCESS_SECRET_KEY);
 
   /**
    * Defines the protocol mapping to use. NOTE: The order of the mapping becomes the search order.
@@ -133,7 +140,7 @@ public class ArtifactWagon extends AbstractHttpClientWagon {
   }
 
   String getDefaultArtifactServiceUrl() {
-    String hereTokenEndpointUrl = this.hereProperties.getProperty(HERE_ENDPOINT_URL_KEY);
+    String hereTokenEndpointUrl = requireTokenEndpointUrl(this.hereProperties);
     ArtifactServiceUrlResolverChain artifactServiceUrlResolverChain = new ArtifactServiceUrlResolverChain(this::createProxyAwareHttpClient, objectMapper);
     String artifactServiceUrl = artifactServiceUrlResolverChain.resolveArtifactServiceUrl(hereTokenEndpointUrl);
     if (StringUtils.isEmpty(artifactServiceUrl)) {
@@ -446,13 +453,9 @@ public class ArtifactWagon extends AbstractHttpClientWagon {
 
   private String mintAuthorizationToken(Properties properties) {
     LOG.trace("Attempting to authenticate with HERE Account");
+    String endpointUrl = requireTokenEndpointUrl(properties);
 
     try {
-      String endpointUrl = properties.getProperty(HERE_ENDPOINT_URL_KEY);
-      if (endpointUrl == null) {
-        throw new IllegalArgumentException(
-            String.format("No %s property specified", HERE_ENDPOINT_URL_KEY));
-      }
       ClientAuthorizationRequestProvider credentialsProvider = createClientAuthorizationRequestProvider(properties);
       HttpProvider httpProvider = createHttpProvider(endpointUrl);
       TokenEndpoint tokenEndpoint = HereAccount.getTokenEndpoint(httpProvider, credentialsProvider);
@@ -460,7 +463,16 @@ public class ArtifactWagon extends AbstractHttpClientWagon {
           .requestToken(credentialsProvider.getNewAccessTokenRequest())
           .getAccessToken();
     } catch (Exception exp) {
-      throw new HereAuthenticationException("Error authenticating HERE credentials", exp);
+      // reuse the oauth-client credentials validation, but report the property key instead of its field name
+      String missingProperty =
+              exp instanceof NullPointerException
+                      ? OAUTH_CLIENT_REQUIRED_PROPERTIES.get(String.valueOf(exp.getMessage()))
+                      : null;
+      throw new HereAuthenticationException(
+              missingProperty == null
+                      ? "Error authenticating HERE credentials"
+                      : missingPropertyMessage(missingProperty),
+              exp);
     }
   }
 
@@ -493,6 +505,18 @@ public class ArtifactWagon extends AbstractHttpClientWagon {
     }
     LOG.debug("Using OAuth 2.0 client credentials authentication");
     return new OAuth1ClientCredentialsProvider.FromProperties(properties);
+  }
+
+  private static String requireTokenEndpointUrl(Properties properties) {
+    String endpointUrl = properties.getProperty(HERE_ENDPOINT_URL_KEY);
+    if (isEmpty(endpointUrl)) {
+      throw new HereAuthenticationException(missingPropertyMessage(HERE_ENDPOINT_URL_KEY), null);
+    }
+    return endpointUrl;
+  }
+
+  private static String missingPropertyMessage(String property) {
+    return String.format("Invalid HERE credentials: missing required property %s.", property);
   }
 
   /**

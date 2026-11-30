@@ -152,6 +152,39 @@ public class ArtifactWagonAuthenticationTest {
   }
 
   @Test
+  public void testMissingTokenEndpointUrlReported() throws Exception {
+    Properties properties = oauth1Properties();
+    properties.remove("here.token.endpoint.url");
+    ArtifactWagon wagon = wagonWith(properties);
+
+    HereAuthenticationException exception =
+        assertThrows(
+            HereAuthenticationException.class, () -> wagon.setHeaders(new HttpGet("http://localhost/")));
+    assertTrue(exception.getMessage().contains("here.token.endpoint.url"));
+    exception = assertThrows(HereAuthenticationException.class, wagon::getDefaultArtifactServiceUrl);
+    assertTrue(exception.getMessage().contains("here.token.endpoint.url"));
+    assertTrue(tokenRequests.isEmpty());
+  }
+
+  @Test
+  public void testMissingAccessKeyPropertiesReported() throws Exception {
+    for (String property : new String[] {"here.access.key.id", "here.access.key.secret"}) {
+      Properties properties = oauth1Properties();
+      properties.remove(property);
+      ArtifactWagon wagon = wagonWith(properties);
+
+      HereAuthenticationException exception =
+          assertThrows(
+              HereAuthenticationException.class,
+              () -> wagon.setHeaders(new HttpGet("http://localhost/")));
+      assertEquals(
+          "Invalid HERE credentials: missing required property " + property + ".",
+          exception.getMessage());
+    }
+    assertTrue(tokenRequests.isEmpty());
+  }
+
+  @Test
   public void testBearerTokenMintedWithPrivateKeyJwtFromKeyFile() throws Exception {
     File keyFile = temporaryFolder.newFile("private-key.pem");
     Files.write(keyFile.toPath(), pemPrivateKey().getBytes(StandardCharsets.US_ASCII));
