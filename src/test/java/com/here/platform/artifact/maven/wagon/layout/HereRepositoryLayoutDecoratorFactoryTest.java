@@ -19,58 +19,102 @@
 package com.here.platform.artifact.maven.wagon.layout;
 
 import org.eclipse.aether.RepositorySystemSession;
+import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.RemoteRepository;
+import org.eclipse.aether.repository.RepositoryPolicy;
+import org.eclipse.aether.spi.connector.checksum.ChecksumAlgorithmFactory;
 import org.eclipse.aether.spi.connector.layout.RepositoryLayout;
+import org.eclipse.aether.spi.connector.layout.RepositoryLayoutFactory;
 import org.eclipse.aether.transfer.NoRepositoryLayoutException;
 import org.junit.Before;
 import org.junit.Test;
+import org.mockito.ArgumentCaptor;
 
-import java.lang.reflect.Proxy;
+import java.util.Collections;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class HereRepositoryLayoutDecoratorFactoryTest {
 
   private HereRepositoryLayoutFactory factory;
+  private RepositoryLayoutFactory mavenLayoutFactory;
+  private RepositoryLayout mavenLayout;
   private RepositorySystemSession repositorySystemSession;
 
   @Before
-  public void setup() {
-    factory = new HereRepositoryLayoutFactory();
+  public void setup() throws NoRepositoryLayoutException {
+    mavenLayoutFactory = mock(RepositoryLayoutFactory.class);
+    mavenLayout = mock(RepositoryLayout.class);
+    when(mavenLayout.getChecksumAlgorithmFactories())
+        .thenReturn(Collections.singletonList(mock(ChecksumAlgorithmFactory.class)));
     repositorySystemSession = mock(RepositorySystemSession.class);
+    when(mavenLayoutFactory.newInstance(eq(repositorySystemSession), any(RemoteRepository.class)))
+        .thenReturn(mavenLayout);
+    factory = new HereRepositoryLayoutFactory(mavenLayoutFactory);
   }
 
   @Test
   public void testCreateDefaultLayout() throws NoRepositoryLayoutException {
-    RepositoryLayout layout =
-        factory.newInstance(repositorySystemSession, repository("http://example.com", null));
-    assertNotNull(layout);
-    assertFalse(Proxy.isProxyClass(layout.getClass()));
-    assertFalse(layout instanceof HereRepositoryLayoutDecorator);
+    RemoteRepository repository = repository("https://example.com", "default");
+    assertSame(mavenLayout, factory.newInstance(repositorySystemSession, repository));
+    verify(mavenLayoutFactory).newInstance(repositorySystemSession, repository);
   }
 
   @Test
   public void testCreateDefaultLayoutHereUrl() throws NoRepositoryLayoutException {
-    RepositoryLayout layout =
-        factory.newInstance(repositorySystemSession, repository("here+http://example.com", null));
-    assertNotNull(layout);
-    assertTrue(Proxy.getInvocationHandler(layout) instanceof HereRepositoryLayoutDecorator);
+    assertHereLayout(repository("here+https://example.com", "default"));
   }
 
   @Test
   public void testCreateHereLayout() throws NoRepositoryLayoutException {
-    RepositoryLayout layout =
-        factory.newInstance(repositorySystemSession, repository("http://example.com", "here"));
-    assertNotNull(layout);
-    assertTrue(Proxy.getInvocationHandler(layout) instanceof HereRepositoryLayoutDecorator);
+    assertHereLayout(repository("https://example.com", "here"));
+  }
+
+  @Test
+  public void testCreateHereLayoutIgnoresCase() throws NoRepositoryLayoutException {
+    assertHereLayout(repository("https://example.com", "HeRe"));
+  }
+
+  @Test
+  public void testUnsupportedLayoutIsDelegated() throws NoRepositoryLayoutException {
+    RemoteRepository repository = repository("https://example.com", "unsupported");
+    NoRepositoryLayoutException failure = new NoRepositoryLayoutException(repository);
+    when(mavenLayoutFactory.newInstance(repositorySystemSession, repository)).thenThrow(failure);
+    assertSame(failure, assertThrows(NoRepositoryLayoutException.class,
+        () -> factory.newInstance(repositorySystemSession, repository)));
+  }
+
+  private void assertHereLayout(RemoteRepository repository) throws NoRepositoryLayoutException {
+    String originalContentType = repository.getContentType();
+    RepositoryLayout layout = factory.newInstance(repositorySystemSession, repository);
+    assertEquals("com.example/test-schema/1.0/test-schema-1.0.jar",
+        layout.getLocation(new DefaultArtifact("com.example:test-schema:jar:1.0"), false).getPath());
+
+    ArgumentCaptor<RemoteRepository> captor = ArgumentCaptor.forClass(RemoteRepository.class);
+    verify(mavenLayoutFactory).newInstance(eq(repositorySystemSession), captor.capture());
+    RemoteRepository delegatedRepository = captor.getValue();
+    assertEquals("default", delegatedRepository.getContentType());
+    assertEquals(repository.getId(), delegatedRepository.getId());
+    assertEquals(repository.getUrl(), delegatedRepository.getUrl());
+    assertEquals(repository.getPolicy(false), delegatedRepository.getPolicy(false));
+    assertEquals(repository.getPolicy(true), delegatedRepository.getPolicy(true));
+    assertEquals(originalContentType, repository.getContentType());
+
+    // Checksum behavior must still come from Maven's injected layout.
+    assertSame(mavenLayout.getChecksumAlgorithmFactories(), layout.getChecksumAlgorithmFactories());
   }
 
   private RemoteRepository repository(String url, String layout) {
-    return new RemoteRepository.Builder("test", null, url)
-        .setContentType(layout != null ? layout : "default")
+    return new RemoteRepository.Builder("test", layout, url)
+        .setReleasePolicy(new RepositoryPolicy(true, RepositoryPolicy.UPDATE_POLICY_NEVER,
+            RepositoryPolicy.CHECKSUM_POLICY_FAIL))
         .build();
   }
 }
