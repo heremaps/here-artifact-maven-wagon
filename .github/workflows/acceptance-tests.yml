@@ -17,7 +17,7 @@ jobs:
       max-parallel: 1
       matrix:
         java: ['21']
-        maven: ['3.9.0', '3.9.11']
+        maven: ['3.9.0', '3.9.11', '3.10.0']
         # oauth2.0: access key id/secret, oauth2.1-jwk: OAuth 2.1 private_key_jwt
         auth: ['oauth2.0', 'oauth2.1-jwk']
       fail-fast: false
