@@ -26,8 +26,13 @@ import org.eclipse.aether.spi.connector.layout.RepositoryLayout;
 import org.junit.Before;
 import org.junit.Test;
 
+import java.net.URI;
+
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 public class HereRepositoryLayoutDecoratorTest {
 
@@ -84,6 +89,29 @@ public class HereRepositoryLayoutDecoratorTest {
         layout
             .getLocation(toMetadata("com.example", "test-schema", null, "metadata.xml"), true)
             .getPath());
+  }
+
+  @Test
+  public void testRepositoryRootMetadata() {
+    RepositoryLayout delegate = mock(RepositoryLayout.class);
+    RepositoryLayout decorated = (RepositoryLayout) HereRepositoryLayoutDecorator.newInstance(delegate);
+    Metadata prefixes = new DefaultMetadata(".meta/prefixes.txt", Metadata.Nature.RELEASE_OR_SNAPSHOT);
+    URI location = URI.create(".meta/prefixes.txt");
+    when(delegate.getLocation(prefixes, false)).thenReturn(location);
+    when(delegate.getLocation(prefixes, true)).thenReturn(location);
+
+    assertEquals(location, decorated.getLocation(prefixes, false));
+    assertEquals(location, decorated.getLocation(prefixes, true));
+    verify(delegate).getLocation(prefixes, false);
+    verify(delegate).getLocation(prefixes, true);
+  }
+
+  @Test
+  public void testIncompleteArtifactMetadataIsRejected() {
+    assertThrows(IllegalArgumentException.class,
+        () -> layout.getLocation(toMetadata("com.example", "", "1.0", "metadata.xml"), false));
+    assertThrows(IllegalArgumentException.class,
+        () -> layout.getLocation(toMetadata("", "test-schema", "1.0", "metadata.xml"), false));
   }
 
   private Metadata toMetadata(String groupId, String artifactId, String version, String file) {

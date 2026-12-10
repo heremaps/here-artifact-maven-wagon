@@ -34,6 +34,7 @@ import org.apache.http.entity.ByteArrayEntity;
 import org.apache.http.message.BasicHttpResponse;
 import org.apache.http.message.BasicStatusLine;
 import org.apache.http.util.EntityUtils;
+import org.apache.maven.wagon.ResourceDoesNotExistException;
 import org.apache.maven.wagon.repository.Repository;
 import org.apache.maven.wagon.resource.Resource;
 import org.junit.Before;
@@ -43,6 +44,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.here.platform.artifact.maven.wagon.model.RegisterResponse;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -168,6 +170,19 @@ public class ArtifactWagonTest {
     String output =
         IOUtils.toString(artifactWagon.getInputStream(resource), StandardCharsets.UTF_8);
     assertEquals(content, output);
+  }
+
+  @Test
+  public void testRepositoryPrefixesAreUnavailableWithoutHttpRequest() throws Exception {
+    ArtifactWagon wagon = new ArtifactWagon() {
+      @Override
+      protected CloseableHttpResponse execute(HttpUriRequest request) {
+        throw new AssertionError("Repository prefixes must not require an HTTP request");
+      }
+    };
+
+    assertThrows(ResourceDoesNotExistException.class,
+        () -> wagon.getInputStream(new Resource(".meta/prefixes.txt")));
   }
 
   private HttpResponse byteResponse(byte[] response) {

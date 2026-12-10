@@ -87,6 +87,11 @@ public class HereRepositoryLayoutDecorator implements java.lang.reflect.Invocati
   }
 
   public URI getLocation(Metadata metadata, boolean upload) {
+    if (metadata.getGroupId().isEmpty() && metadata.getArtifactId().isEmpty()) {
+      // Resolver 2 probes repository metadata such as .meta/prefixes.txt.
+      return delegate.getLocation(metadata, upload);
+    }
+
     if (metadata.getGroupId().isEmpty() || metadata.getArtifactId().isEmpty()) {
       throw new IllegalArgumentException("Invalid path for HERE layout: " + metadata);
     }
